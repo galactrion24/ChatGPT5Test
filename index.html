@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Canvas Mario Clone</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+    }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #9de0ff 0%, #5ca6ff 50%, #2761c2 100%);
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      color: #fefefe;
+      overflow: hidden;
+    }
+
+    canvas {
+      border-radius: 18px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
+      background: #7dc9ff;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="960" height="540" aria-label="Side scrolling Mario inspired platformer"></canvas>
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const worldWidth = 4200;
+    const gravity = 0.7;
+    const GameState = {
+      START: "start",
+      PLAYING: "playing",
+      GAMEOVER: "gameover",
+      WIN: "win",
+    };
+
+    const keys = {
+      left: false,
+      right: false,
+      jump: false,
+    };
+
+    function handleKeyDown(event) {
+      const { code } = event;
+      if (["ArrowLeft", "KeyA"].includes(code)) {
+        keys.left = true;
+      }
+      if (["ArrowRight", "KeyD"].includes(code)) {
+        keys.right = true;
+      }
+      if (["ArrowUp", "KeyW", "Space"].includes(code)) {
+        keys.jump = true;
+      }
+      if (code === "Enter" && (game.state === GameState.START || game.state === GameState.GAMEOVER || game.state === GameState.WIN)) {
+        startGame();
+      }
+    }
+
+    function handleKeyUp(event) {
+      const { code } = event;
+      if (["ArrowLeft", "KeyA"].includes(code)) {
+        keys.left = false;
+      }
+      if (["ArrowRight", "KeyD"].includes(code)) {
+        keys.right = false;
+      }
+      if (["ArrowUp", "KeyW", "Space"].includes(code)) {
+        keys.jump = false;
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+
+    const camera = { x: 0 };
+    let globalTime = 0;
+
+    function createPlayer() {
+      const height = 48;
+      const width = 36;
+      return {
+        x: 120,
+        y: groundLevel() - height,
+        width,
+        height,
+        vx: 0,
+        vy: 0,
+        maxSpeed: 6,
+        accel: 0.65,
+        jumpForce: -13,
+        onGround: false,
+        jumpReady: true,
+        prevX: 0,
+        prevY: 0,
+        facing: 1,
+      };
+    }
+
+    function groundLevel() {
+      return canvas.height - 64;
+    }
+
+    function createGoomba(x, patrolMin, patrolMax, platformTop) {
+      const size = 36;
+      return {
+        x,
+        y: (platformTop ?? groundLevel()) - size,
+        width: size,
+        height: size,
+        vx: 1.2,
+        vy: 0,
+        speed: 1.2,
+        direction: Math.random() > 0.5 ? 1 : -1,
+        patrolMin,
+        patrolMax,
+        onGround: false,
+        defeated: false,
+        spin: Math.random() * Math.PI * 2,
+      };
+    }
+
+    function buildLevel() {
+      const baseY = groundLevel();
+      const solids = [
+        { x: 0, y: baseY, width: worldWidth, height: canvas.height - baseY, type: "ground" },
+        { x: 380, y: baseY - 110, width: 200, height: 24, type: "platform" },
+        { x: 650, y: baseY - 80, width: 140, height: 24, type: "platform" },
+        { x: 920, y: baseY - 50, width: 120, height: 24, type: "platform" },
+        { x: 1100, y: baseY - 140, width: 220, height: 24, type: "platform" },
+        { x: 1380, y: baseY - 220, width: 160, height: 24, type: "platform" },
+        { x: 1700, y: baseY - 90, width: 240, height: 24, type: "platform" },
+        { x: 1980, y: baseY - 180, width: 200, height: 24, type: "platform" },
+        { x: 2300, y: baseY - 110, width: 220, height: 24, type: "platform" },
+        { x: 2600, y: baseY - 70, width: 150, height: 24, type: "platform" },
+        { x: 2800, y: baseY - 160, width: 200, height: 24, type: "platform" },
+        { x: 3120, y: baseY - 220, width: 200, height: 24, type: "platform" },
+        { x: 3400, y: baseY - 140, width: 200, height: 24, type: "platform" },
+        { x: 3600, y: baseY - 80, width: 220, height: 24, type: "platform" },
+        { x: 3860, y: baseY - 40, width: 160, height: 24, type: "platform" },
+        { x: 520, y: baseY - 64, width: 80, height: 64, type: "pipe" },
+        { x: 1460, y: baseY - 96, width: 90, height: 96, type: "pipe" },
+        { x: 2140, y: baseY - 120, width: 90, height: 120, type: "pipe" },
+        { x: 2980, y: baseY - 96, width: 90, height: 96, type: "pipe" },
+      ];
+
+      const coins = [
+        { x: 420, y: baseY - 150, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 610, y: baseY - 120, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 960, y: baseY - 90, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 1180, y: baseY - 180, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 1740, y: baseY - 130, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 2030, y: baseY - 220, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 2360, y: baseY - 150, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 2850, y: baseY - 200, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 3160, y: baseY - 260, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+        { x: 3460, y: baseY - 180, radius: 12, collected: false, spin: Math.random() * Math.PI * 2 },
+      ];
+
+      const enemies = [
+        createGoomba(780, 720, 940),
+        createGoomba(1280, 1220, 1410, baseY - 140),
+        createGoomba(1760, 1700, 1930, baseY - 90),
+        createGoomba(2240, 2140, 2320, baseY - 120),
+        createGoomba(2660, 2600, 2750, baseY - 70),
+        createGoomba(3200, 3120, 3300, baseY - 220),
+        createGoomba(3520, 3400, 3600, baseY - 140),
+      ];
+
+      const flag = {
+        x: worldWidth - 120,
+        y: baseY - 220,
+        width: 20,
+        height: 220,
+      };
+
+      return { solids, coins, enemies, flag };
+    }
+
+    let game = {
+      state: GameState.START,
+      player: createPlayer(),
+      solids: [],
+      coins: [],
+      enemies: [],
+      flag: null,
+      score: 0,
+      collected: 0,
+      elapsed: 0,
+    };
+
+    function startGame() {
+      const level = buildLevel();
+      game = {
+        state: GameState.PLAYING,
+        player: createPlayer(),
+        solids: level.solids,
+        coins: level.coins,
+        enemies: level.enemies,
+        flag: level.flag,
+        score: 0,
+        collected: 0,
+        elapsed: 0,
+      };
+      camera.x = 0;
+    }
+
+    function endGame(win) {
+      game.state = win ? GameState.WIN : GameState.GAMEOVER;
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function intersect(a, b) {
+      return (
+        a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y
+      );
+    }
+
+    function resolveAxis(entity, solid, axis) {
+      if (axis === "x") {
+        if (entity.vx > 0) {
+          entity.x = solid.x - entity.width - 0.01;
+        } else if (entity.vx < 0) {
+          entity.x = solid.x + solid.width + 0.01;
+        }
+        entity.vx = 0;
+      } else {
+        if (entity.vy > 0) {
+          entity.y = solid.y - entity.height - 0.01;
+          entity.vy = 0;
+          entity.onGround = true;
+        } else if (entity.vy < 0) {
+          entity.y = solid.y + solid.height + 0.01;
+          entity.vy = 0;
+        }
+      }
+    }
+
+    function applyPhysics(entity, solids) {
+      entity.onGround = false;
+      entity.x += entity.vx;
+      for (const solid of solids) {
+        if (intersect(entity, solid)) {
+          resolveAxis(entity, solid, "x");
+        }
+      }
+      entity.y += entity.vy;
+      for (const solid of solids) {
+        if (intersect(entity, solid)) {
+          resolveAxis(entity, solid, "y");
+        }
+      }
+    }
+
+    function updatePlayer() {
+      const player = game.player;
+      player.prevX = player.x;
+      player.prevY = player.y;
+
+      if (keys.left) {
+        player.vx -= player.accel;
+        player.facing = -1;
+      }
+      if (keys.right) {
+        player.vx += player.accel;
+        player.facing = 1;
+      }
+
+      const maxSpeed = player.onGround ? player.maxSpeed : player.maxSpeed * 0.85;
+      player.vx = clamp(player.vx, -maxSpeed, maxSpeed);
+
+      if (!keys.left && !keys.right) {
+        player.vx *= player.onGround ? 0.75 : 0.95;
+        if (Math.abs(player.vx) < 0.05) {
+          player.vx = 0;
+        }
+      }
+
+      if (keys.jump && player.onGround && player.jumpReady) {
+        player.vy = player.jumpForce;
+        player.onGround = false;
+        player.jumpReady = false;
+      }
+      if (!keys.jump) {
+        player.jumpReady = true;
+        if (player.vy < -3) {
+          player.vy = Math.max(player.vy, -3);
+        }
+      }
+
+      player.vy += gravity;
+      applyPhysics(player, game.solids);
+
+      if (player.y > canvas.height + 200) {
+        endGame(false);
+      }
+    }
+
+    function updateEnemies() {
+      for (const enemy of game.enemies) {
+        if (enemy.defeated) {
+          enemy.spin += 0.2;
+          enemy.vy += gravity;
+          enemy.y += enemy.vy;
+          continue;
+        }
+
+        enemy.vx = enemy.speed * enemy.direction;
+        enemy.vy += gravity;
+        applyPhysics(enemy, game.solids);
+
+        if (enemy.x <= enemy.patrolMin) {
+          enemy.x = enemy.patrolMin;
+          enemy.direction = 1;
+        }
+        if (enemy.x + enemy.width >= enemy.patrolMax) {
+          enemy.x = enemy.patrolMax - enemy.width;
+          enemy.direction = -1;
+        }
+
+        const player = game.player;
+        if (game.state === GameState.PLAYING && intersect(player, enemy)) {
+          const playerFalling = player.prevY + player.height <= enemy.y + 8;
+          if (player.vy > 0 && playerFalling) {
+            enemy.defeated = true;
+            enemy.vy = -8;
+            game.score += 200;
+            player.vy = player.jumpForce * 0.6;
+          } else {
+            endGame(false);
+          }
+        }
+      }
+      game.enemies = game.enemies.filter((enemy) => enemy.y < canvas.height + 400);
+    }
+
+    function updateCoins(delta) {
+      const player = game.player;
+      for (const coin of game.coins) {
+        if (!coin.collected) {
+          const dx = player.x + player.width / 2 - coin.x;
+          const dy = player.y + player.height / 2 - coin.y;
+          const distance = Math.hypot(dx, dy);
+          if (distance < coin.radius + Math.min(player.width, player.height) * 0.5) {
+            coin.collected = true;
+            game.collected += 1;
+            game.score += 100;
+          }
+        }
+        coin.spin += delta * 0.006;
+      }
+    }
+
+    function updateFlag() {
+      const player = game.player;
+      const flag = game.flag;
+      if (!flag) return;
+      const flagRect = { x: flag.x - 20, y: flag.y, width: flag.width + 40, height: flag.height };
+      if (player.x + player.width > flagRect.x && player.y + player.height > flagRect.y) {
+        if (player.x + player.width / 2 >= flag.x) {
+          game.score += 500;
+          endGame(true);
+        }
+      }
+    }
+
+    function update(delta) {
+      if (game.state !== GameState.PLAYING) {
+        return;
+      }
+
+      updatePlayer();
+      updateEnemies();
+      updateCoins(delta);
+      updateFlag();
+      game.elapsed += delta;
+
+      const target = clamp(game.player.x + game.player.width / 2 - canvas.width / 2, 0, worldWidth - canvas.width);
+      camera.x += (target - camera.x) * 0.08;
+    }
+
+    function drawBackground() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, "#7dd1ff");
+      gradient.addColorStop(0.7, "#87e0aa");
+      gradient.addColorStop(1, "#4db365");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // distant mountains
+      const mountainColors = ["rgba(70, 140, 200, 0.5)", "rgba(60, 120, 180, 0.5)", "rgba(50, 100, 160, 0.45)"];
+      mountainColors.forEach((color, index) => {
+        const parallax = 0.08 + index * 0.03;
+        const offset = camera.x * parallax + globalTime * (0.02 + index * 0.01);
+        for (let i = -1; i < 6; i++) {
+          const width = 300 + index * 60;
+          const height = 120 + index * 40;
+          const x = (i * 240 - offset % 240) - 200;
+          const y = canvas.height - 220 - index * 40;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(x, y + height);
+          ctx.lineTo(x + width / 2, y);
+          ctx.lineTo(x + width, y + height);
+          ctx.closePath();
+          ctx.fill();
+        }
+      });
+
+      // clouds
+      const cloudOffset = camera.x * 0.05 + globalTime * 0.04;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      for (let i = 0; i < 6; i++) {
+        const x = ((i * 220 - cloudOffset) % (canvas.width + 220)) - 110;
+        const y = 60 + (i % 3) * 30 + Math.sin(globalTime * 0.001 + i) * 6;
+        drawCloud(x, y);
+      }
+    }
+
+    function drawCloud(x, y) {
+      ctx.beginPath();
+      ctx.ellipse(x + 40, y + 20, 40, 20, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + 70, y + 28, 32, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + 20, y + 28, 26, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawSolids() {
+      for (const solid of game.solids) {
+        const screenX = solid.x - camera.x;
+        if (screenX + solid.width < -20 || screenX > canvas.width + 20) continue;
+        if (solid.type === "ground") {
+          ctx.fillStyle = "#3b7f2f";
+          ctx.fillRect(screenX, solid.y, solid.width, solid.height);
+          ctx.fillStyle = "#2f5f25";
+          for (let i = 0; i < solid.width; i += 48) {
+            ctx.fillRect(screenX + i, solid.y + solid.height - 16, 40, 16);
+          }
+        } else if (solid.type === "pipe") {
+          ctx.fillStyle = "#2caa49";
+          ctx.fillRect(screenX, solid.y, solid.width, solid.height);
+          ctx.fillStyle = "#39c85c";
+          ctx.fillRect(screenX - 6, solid.y - 16, solid.width + 12, 16);
+          ctx.fillStyle = "rgba(255,255,255,0.2)";
+          ctx.fillRect(screenX + solid.width - 12, solid.y + 6, 6, solid.height - 12);
+        } else {
+          ctx.fillStyle = "#f5a623";
+          ctx.fillRect(screenX, solid.y, solid.width, solid.height);
+          ctx.fillStyle = "#d7891c";
+          for (let i = 0; i < solid.width; i += 32) {
+            ctx.fillRect(screenX + i, solid.y, 18, 6);
+          }
+          ctx.fillStyle = "rgba(0,0,0,0.15)";
+          ctx.fillRect(screenX, solid.y + solid.height - 6, solid.width, 6);
+        }
+      }
+    }
+
+    function drawCoins() {
+      for (const coin of game.coins) {
+        if (coin.collected) continue;
+        const screenX = coin.x - camera.x;
+        if (screenX < -40 || screenX > canvas.width + 40) continue;
+        const bob = Math.sin(globalTime * 0.003 + coin.spin) * 8;
+        ctx.save();
+        ctx.translate(screenX, coin.y + bob);
+        ctx.rotate(Math.sin(globalTime * 0.006 + coin.spin) * 0.35);
+        const gradient = ctx.createRadialGradient(0, 0, 4, 0, 0, 16);
+        gradient.addColorStop(0, "#fff3a0");
+        gradient.addColorStop(1, "#e0a500");
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, coin.radius, coin.radius * 1.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.6)";
+        ctx.fillRect(-3, -coin.radius * 0.9, 6, coin.radius * 1.8);
+        ctx.restore();
+      }
+    }
+
+    function drawEnemies() {
+      for (const enemy of game.enemies) {
+        const screenX = enemy.x - camera.x;
+        if (screenX + enemy.width < -20 || screenX > canvas.width + 20) continue;
+        ctx.save();
+        ctx.translate(screenX + enemy.width / 2, enemy.y + enemy.height / 2);
+        if (enemy.defeated) {
+          ctx.rotate(enemy.spin);
+        }
+        ctx.translate(-enemy.width / 2, -enemy.height / 2);
+        drawGoomba(enemy.width, enemy.height, enemy.defeated);
+        ctx.restore();
+      }
+    }
+
+    function drawGoomba(width, height, defeated) {
+      const bodyHeight = height * (defeated ? 0.45 : 0.7);
+      const footHeight = height - bodyHeight;
+      const bodyY = defeated ? height - bodyHeight - footHeight / 2 : footHeight;
+
+      const gradient = ctx.createLinearGradient(0, bodyY, 0, bodyY + bodyHeight);
+      gradient.addColorStop(0, "#c36b1f");
+      gradient.addColorStop(1, "#8f4a14");
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.ellipse(width / 2, bodyY + bodyHeight / 2, width / 2.2, bodyHeight / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#4f2b07";
+      ctx.fillRect(width * 0.15, bodyY + bodyHeight - 6, width * 0.7, 6);
+
+      ctx.fillStyle = "#fefefe";
+      const eyeScale = defeated ? 0.3 : 1;
+      ctx.beginPath();
+      ctx.ellipse(width * 0.35, bodyY + bodyHeight * 0.3, 6 * eyeScale, 10 * eyeScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(width * 0.65, bodyY + bodyHeight * 0.3, 6 * eyeScale, 10 * eyeScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1c1307";
+      ctx.beginPath();
+      ctx.ellipse(width * 0.35, bodyY + bodyHeight * 0.3, 2 * eyeScale, 4 * eyeScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(width * 0.65, bodyY + bodyHeight * 0.3, 2 * eyeScale, 4 * eyeScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawPlayer() {
+      const player = game.player;
+      const screenX = player.x - camera.x;
+      ctx.save();
+      ctx.translate(screenX + player.width / 2, player.y + player.height / 2);
+      ctx.scale(player.facing, 1);
+      ctx.translate(-player.width / 2, -player.height / 2);
+
+      // legs
+      ctx.fillStyle = "#2d4bc8";
+      const legHeight = player.height * 0.45;
+      ctx.fillRect(4, player.height - legHeight, player.width / 2.2, legHeight);
+      ctx.fillRect(player.width - player.width / 2.2 - 4, player.height - legHeight, player.width / 2.2, legHeight);
+
+      // body
+      ctx.fillStyle = "#d73631";
+      ctx.fillRect(4, player.height * 0.2, player.width - 8, player.height * 0.45);
+
+      // arms
+      ctx.fillStyle = "#d73631";
+      ctx.fillRect(-2, player.height * 0.3, 10, 20);
+      ctx.fillRect(player.width - 8, player.height * 0.3, 10, 20);
+
+      // head
+      ctx.fillStyle = "#f3c08b";
+      ctx.beginPath();
+      ctx.ellipse(player.width / 2, player.height * 0.2, player.width / 2.2, player.height * 0.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // hat
+      ctx.fillStyle = "#b71313";
+      ctx.fillRect(2, player.height * 0.05, player.width - 4, player.height * 0.08);
+      ctx.fillRect(player.width * 0.2, 0, player.width * 0.6, player.height * 0.1);
+
+      // face details
+      ctx.fillStyle = "#1b0904";
+      ctx.fillRect(player.width * 0.6, player.height * 0.16, 3, 3);
+      ctx.fillRect(player.width * 0.4, player.height * 0.16, 3, 3);
+      ctx.fillRect(player.width * 0.45, player.height * 0.22, player.width * 0.3, 3);
+
+      ctx.restore();
+    }
+
+    function drawFlag() {
+      const flag = game.flag;
+      if (!flag) return;
+      const poleX = flag.x - camera.x;
+      ctx.fillStyle = "#fefefe";
+      ctx.fillRect(poleX, flag.y, 6, flag.height);
+      ctx.fillStyle = "#ef3e39";
+      ctx.beginPath();
+      ctx.moveTo(poleX + 6, flag.y + 18);
+      ctx.lineTo(poleX + 120, flag.y + 48 + Math.sin(globalTime * 0.01) * 6);
+      ctx.lineTo(poleX + 6, flag.y + 78);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#f5d142";
+      ctx.beginPath();
+      ctx.arc(poleX + 3, flag.y, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawUI() {
+      ctx.save();
+      ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+      ctx.fillRect(0, 0, canvas.width, 56);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "20px 'Gill Sans', 'Segoe UI', sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`Score: ${game.score.toString().padStart(4, "0")}`, 24, 26);
+      ctx.fillText(`Coins: ${game.collected}/${game.coins.length}`, 220, 26);
+      ctx.fillText(`Time: ${(game.elapsed / 1000).toFixed(1)}s`, 380, 26);
+      ctx.restore();
+
+      if (game.state === GameState.START || game.state === GameState.GAMEOVER || game.state === GameState.WIN) {
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.font = "48px 'Gill Sans', 'Segoe UI', sans-serif";
+        const title = "Super Canvas Dash";
+        ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 120);
+        ctx.font = "26px 'Gill Sans', 'Segoe UI', sans-serif";
+        let message = "Press Enter to Play";
+        if (game.state === GameState.GAMEOVER) {
+          message = "Game Over! Press Enter to retry";
+        }
+        if (game.state === GameState.WIN) {
+          message = "You Win! Press Enter to play again";
+        }
+        ctx.fillText(message, canvas.width / 2, canvas.height / 2);
+        ctx.font = "22px 'Gill Sans', 'Segoe UI', sans-serif";
+        ctx.fillText("Move: Arrow Keys or WASD", canvas.width / 2, canvas.height / 2 + 50);
+        ctx.fillText("Jump: Space / W / Up", canvas.width / 2, canvas.height / 2 + 90);
+        ctx.restore();
+      }
+    }
+
+    function render() {
+      drawBackground();
+      drawSolids();
+      drawFlag();
+      drawCoins();
+      drawEnemies();
+      drawPlayer();
+      drawUI();
+    }
+
+    let lastTime = performance.now();
+    function loop(timestamp) {
+      const delta = Math.min(timestamp - lastTime, 60);
+      lastTime = timestamp;
+      globalTime += delta;
+      update(delta);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    function init() {
+      const level = buildLevel();
+      game.solids = level.solids;
+      game.coins = level.coins;
+      game.enemies = level.enemies;
+      game.flag = level.flag;
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    init();
+  </script>
+</body>
+</html>
